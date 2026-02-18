@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAIN RACER PRO</title>
+<style>
+body{margin:0;overflow:hidden;background:#111;}
+canvas{display:block;}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+canvas.width=window.innerWidth;
+canvas.height=window.innerHeight;
+
+/* ================= AUDIO ================= */
+
+const audioCtx=new(window.AudioContext||window.webkitAudioContext)();
+let engineLow, engineMid, engineGain;
+let rainNoise;
+let soundStarted=false;
+
+function startSound(){
+ if(soundStarted) return;
+ soundStarted=true;
+
+ engineLow=audioCtx.createOscillator();
+ engineLow.type="sawtooth";
+ engineLow.frequency.value=60;
+
+ engineMid=audioCtx.createOscillator();
+ engineMid.type="square";
+ engineMid.frequency.value=120;
+
+ engineGain=audioCtx.createGain();
+ engineGain.gain.value=0.15;
+
+ engineLow.connect(engineGain);
+ engineMid.connect(engineGain);
+ engineGain.connect(audioCtx.destination);
+
+ engineLow.start();
+ engineMid.start();
+
+ // Rain noise
+ const bufferSize=2*audioCtx.sampleRate;
+ const noiseBuffer=audioCtx.createBuffer(1,bufferSize,audioCtx.sampleRate);
+ const output=noiseBuffer.getChannelData(0);
+ for(let i=0;i<bufferSize;i++){
+  output[i]=Math.random()*2-1;
+ }
+
+ rainNoise=audioCtx.createBufferSource();
+ rainNoise.buffer=noiseBuffer;
+
+ const rainFilter=audioCtx.createBiquadFilter();
+ rainFilter.type="lowpass";
+ rainFilter.frequency.value=1000;
+
+ const rainGain=audioCtx.createGain();
+ rainGain.gain.value=0.03;
+
+ rainNoise.connect(rainFilter);
+ rainFilter.connect(rainGain);
+ rainGain.connect(audioCtx.destination);
+
+ rainNoise.loop=true;
+ rainNoise.start();
+}
+
+function stopSound(){
+ if(engineLow) engineLow.stop();
+ if(engineMid) engineMid.stop();
+ if(rainNoise) rainNoise.stop();
+ soundStarted=false;
+}
+
+/* ================= GAME ================= */
+
+let state="select";
+let selectedColor="red";
+let speed=8;
+let score=0;
+
+let player={
+ x:canvas.width/2-20,
+ y:canvas.height-130,
+ width:40,
+ height:80
+};
+
+let enemies=[];
+let rain=[];
+
+for(let i=0;i<200;i++){
+ rain.push({
+  x:Math.random()*canvas.width,
+  y:Math.random()*canvas.height,
+  l:Math.random()*10+5
+ });
+}
+
+function spawnEnemy(){
+ enemies.push({
+  x:Math.random()*(canvas.width-40),
+  y:-100,
+  width:40,
+  height:80,
+  color:["red","blue","yellow","green","purple"][Math.floor(Math.random()*5)]
+ });
+}
+
+function drawCar(x,y,color){
+ ctx.fillStyle=color;
+ ctx.fillRect(x,y,40,80);
+
+ ctx.fillStyle="#555";
+ ctx.fillRect(x+12,y+30,16,15);
+
+ ctx.fillStyle="#888";
+ ctx.fillRect(x+18,y+20,4,15);
+
+ ctx.fillStyle="black";
+ ctx.fillRect(x+7,y+10,26,18);
+
+ ctx.fillStyle="white";
+ ctx.fillRect(x+5,y+3,6,6);
+ ctx.fillRect(x+29,y+3,6,6);
+
+ ctx.fillStyle="red";
+ ctx.fillRect(x+5,y+70,6,6);
+ ctx.fillRect(x+29,y+70,6,6);
+
+ ctx.fillStyle="black";
+ ctx.fillRect(x-4,y+15,8,18);
+ ctx.fillRect(x-4,y+50,8,18);
+ ctx.fillRect(x+36,y+15,8,18);
+ ctx.fillRect(x+36,y+50,8,18);
+}
+
+canvas.addEventListener("touchstart",(e)=>{
+
+ audioCtx.resume();
+
+ let touchX=e.touches[0].clientX;
+ let touchY=e.touches[0].clientY;
+
+ if(state==="select"){
+  let colors=["red","blue","yellow","green","purple"];
+  for(let i=0;i<colors.length;i++){
+   let x=50+i*70;
+   if(touchX>x && touchX<x+40 &&
+      touchY>canvas.height/2 &&
+      touchY<canvas.height/2+80){
+     selectedColor=colors[i];
+     state="play";
+     startSound();
+   }
+  }
+ }
+
+ else if(state==="over"){
+  stopSound();
+  resetGame();
+  state="select";
+ }
+
+ else if(state==="play"){
+  if(touchX>canvas.width/2){
+   player.x+=60;
+  }else{
+   player.x-=60;
+  }
+
+  if(player.x<0) player.x=0;
+  if(player.x+40>canvas.width)
+   player.x=canvas.width-40;
+ }
+});
+
+function resetGame(){
+ enemies=[];
+ score=0;
+ player.x=canvas.width/2-20;
+}
+
+function update(){
+
+ if(state!=="play") return;
+
+ score++;
+
+ // Motor devri
+ if(engineLow && engineMid){
+  engineLow.frequency.value=60+speed*5;
+  engineMid.frequency.value=120+speed*15;
+ }
+
+ enemies.forEach(e=>e.y+=speed);
+ enemies=enemies.filter(e=>e.y<canvas.height+100);
+
+ if(Math.random()<0.04) spawnEnemy();
+
+ enemies.forEach(e=>{
+  if(player.x<e.x+40 &&
+     player.x+40>e.x &&
+     player.y<e.y+80 &&
+     player.y+80>e.y){
+     state="over";
+  }
+ });
+
+ rain.forEach(r=>{
+  r.y+=10;
+  if(r.y>canvas.height){
+   r.y=0;
+   r.x=Math.random()*canvas.width;
+  }
+ });
+}
+
+function draw(){
+
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ ctx.fillStyle="#1c1c1c";
+ ctx.fillRect(0,0,canvas.width,canvas.height);
+
+ if(state==="select"){
+  ctx.fillStyle="white";
+  ctx.font="26px Arial";
+  ctx.fillText("ARABA SEÇ",
+  canvas.width/2-80,150);
+
+  let colors=["red","blue","yellow","green","purple"];
+  for(let i=0;i<colors.length;i++){
+   drawCar(50+i*70,canvas.height/2,colors[i]);
+  }
+  return;
+ }
+
+ ctx.fillStyle="white";
+ for(let i=0;i<canvas.height;i+=80){
+  ctx.fillRect(canvas.width/2-3,i,6,40);
+ }
+
+ ctx.strokeStyle="rgba(180,180,255,0.4)";
+ rain.forEach(r=>{
+  ctx.beginPath();
+  ctx.moveTo(r.x,r.y);
+  ctx.lineTo(r.x,r.y+r.l);
+  ctx.stroke();
+ });
+
+ drawCar(player.x,player.y,selectedColor);
+ enemies.forEach(e=>drawCar(e.x,e.y,e.color));
+
+ ctx.fillStyle="white";
+ ctx.font="18px Arial";
+ ctx.fillText("Skor: "+score,20,35);
+
+ if(state==="over"){
+  ctx.fillStyle="red";
+  ctx.font="28px Arial";
+  ctx.fillText("KAZA YAPTIN!",
+  canvas.width/2-100,canvas.height/2);
+ }
+}
+
+function loop(){
+ update();
+ draw();
+ requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
